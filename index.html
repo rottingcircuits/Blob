@@ -37,7 +37,7 @@ function layout(){W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio,2);R.
 addEventListener('resize',layout);layout();
 
 /* ---------- object ---------- */
-const U={uSp:{value:0},uSy:{value:1},uTw:{value:0},uSh:{value:0},uEx:{value:0},uG:{value:0},uInv:{value:0}};
+const U={uSp:{value:0},uSy:{value:1},uTw:{value:0},uSh:{value:0},uEx:{value:0},uG:{value:0},uPh:{value:0}};
 const hs=(a,b,c)=>{const s=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return s-Math.floor(s)};
 let M=null; // CPU copy: P3,N3,RN,FR,FN
 async function loadModel(){
@@ -68,13 +68,12 @@ async function loadModel(){
     G.setAttribute('frnd',new THREE.BufferAttribute(FR,1));G.setAttribute('fnrm',new THREE.BufferAttribute(FN,3));
     const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.4,metalness:.15});
     mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,U);
-      sh.vertexShader='attribute float rnd;attribute float frnd;attribute vec3 fnrm;uniform float uSp,uSy,uTw,uSh,uEx,uG;\n'+sh.vertexShader.replace('#include <begin_vertex>',`vec3 transformed=position;
- transformed*=max(.15,1.+(rnd-.5)*2.*uSp);transformed.y*=uSy;
+      sh.vertexShader='uniform float uSp,uSy,uTw,uSh,uEx,uG,uPh;\nfloat nz(vec3 p){return sin(p.x*1.9+uPh)*sin(p.y*2.3-uPh*.7)*.6+sin(p.z*2.7+p.x*1.1+uPh*.5)*sin(p.y*1.6+uPh*.9)*.4;}\n'+sh.vertexShader.replace('#include <begin_vertex>',`vec3 transformed=position;
+ transformed*=max(.3,1.+nz(position)*uSp*.7);transformed.y*=uSy;
  float an=uTw*transformed.y;float cs=cos(an),sn=sin(an);
  transformed.xz=vec2(transformed.x*cs-transformed.z*sn,transformed.x*sn+transformed.z*cs);
  transformed.x+=uSh*transformed.y;
- transformed+=fnrm*(uEx*frnd+uG*(frnd-.5)*.9);`);
-      sh.fragmentShader='uniform float uInv;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.)-diffuseColor.rgb,uInv);')};
+ transformed+=normal*nz(position*1.3+3.1)*(uEx*.8+uG*.5);`)};
     const mesh=new THREE.Mesh(G,mat);mesh.frustumCulled=false;grp.add(mesh);
     M={P3,N3,RN,FR,FN,n:F*3};
     seed();
@@ -91,17 +90,18 @@ function shape(key,val){
   if(!(key in assign)&&Object.keys(assign).length<slots.length){assign[key]=slots[Object.keys(assign).length];
     $('map').textContent=Object.entries(assign).map(([k,s])=>`${k.replace(':',' CC ')} → ${names[s]}`).join('\n')}
   const s=assign[key];if(s)T[s]=mapTo[s](val/127);
-  const dv=Math.abs(val-(lastv[key]??val))/127;g=Math.min(1.5,g+dv*2+.15);lastv[key]=val;
+  const dv=Math.abs(val-(lastv[key]??val))/127;g=Math.min(.8,g+dv*1.2+.08);lastv[key]=val;
 }
 
 /* ---------- trackers ---------- */
 const trk=[],tmp=new THREE.Vector3(),tn=new THREE.Vector3(),SERIF='"Times New Roman",Times,Georgia,serif';
+function nzJ(x,y,z){const p=U.uPh.value;return Math.sin(x*1.9+p)*Math.sin(y*2.3-p*.7)*.6+Math.sin(z*2.7+x*1.1+p*.5)*Math.sin(y*1.6+p*.9)*.4}
 function deform(i,out){
-  const k=i*3;let x=M.P3[k],y=M.P3[k+1],z=M.P3[k+2];
-  const sp=U.uSp.value,r=Math.max(.15,1+(M.RN[i]-.5)*2*sp);x*=r;y*=r*U.uSy.value;z*=r;
+  const k=i*3,ox=M.P3[k],oy=M.P3[k+1],oz=M.P3[k+2];
+  const f=Math.max(.3,1+nzJ(ox,oy,oz)*U.uSp.value*.7);let x=ox*f,y=oy*f*U.uSy.value,z=oz*f;
   const an=U.uTw.value*y,c=Math.cos(an),s=Math.sin(an),xn=x*c-z*s;z=x*s+z*c;x=xn+U.uSh.value*y;
-  const o=U.uEx.value*M.FR[i]+U.uG.value*(M.FR[i]-.5)*.9;
-  out.set(x+M.FN[k]*o,y+M.FN[k+1]*o,z+M.FN[k+2]*o);
+  const d=nzJ(ox*1.3+3.1,oy*1.3+3.1,oz*1.3+3.1)*(U.uEx.value*.8+U.uG.value*.5);
+  out.set(x+M.N3[k]*d,y+M.N3[k+1]*d,z+M.N3[k+2]*d);
 }
 function frontVertex(){
   if(!M)return -1;
@@ -110,7 +110,7 @@ function frontVertex(){
     if(tn.z>.35)return i}
   return Math.random()*M.n|0;
 }
-function aim(t){t.ang=(Math.random()-.5)*1.6;t.len=.12+Math.random()*.22;t.bend=(Math.random()-.5)*.08}
+function aim(t){t.tang=(Math.random()-.5)*1.6;t.tlen=.12+Math.random()*.22;t.tbend=(Math.random()-.5)*.08;if(t.ang===undefined){t.ang=t.tang;t.len=t.tlen;t.bend=t.tbend}}
 function newTracker(cc,v){
   const t={cc,v,a:frontVertex(),flash:0,nx:0,ny:0,next:0,end:0,sx:0,sy:0};aim(t);return t;
 }
@@ -135,25 +135,26 @@ function drawTrackers(now){
     if(tn.z<.1)t.a=frontVertex();
     deform(t.a,tmp);tmp.applyMatrix4(grp.matrixWorld).project(cam);
     const ax=(tmp.x*.5+.5)*W,ay=(-tmp.y*.5+.5)*H;
-    if(!t.init){t.sx=ax;t.sy=ay;t.init=1}else{t.sx+=(ax-t.sx)*.6;t.sy+=(ay-t.sy)*.6}
+    if(!t.init){t.sx=ax;t.sy=ay;t.init=1}else{t.sx+=(ax-t.sx)*.3;t.sy+=(ay-t.sy)*.3}
+    t.ang+=(t.tang-t.ang)*.12;t.len+=(t.tlen-t.len)*.12;t.bend+=(t.tbend-t.bend)*.12;
     let dx=t.sx-cx,dy=t.sy-cy;const dl=Math.hypot(dx,dy)||1;dx/=dl;dy/=dl;
     const c=Math.cos(t.ang),s=Math.sin(t.ang),ex=dx*c-dy*s,ey=dx*s+dy*c;
-    const L=t.len*Math.min(W,H)*(1+t.flash*.35);
+    const L=t.len*Math.min(W,H)*(1+t.flash*.15);
     const mx=t.sx+ex*L*.55-ey*L*t.bend*4,my=t.sy+ey*L*.55+ex*L*t.bend*4;
     let lx=t.sx+ex*L,ly=t.sy+ey*L;
     const bw=fs*3.6,bh=fs*1.5;
     lx=Math.max(bw/2+8,Math.min(W-bw/2-8,lx));ly=Math.max(bh/2+8,Math.min(H-bh/2-8,ly));
-    ox.strokeStyle='#fff';ox.lineWidth=1.5+t.flash*1.5;
+    ox.strokeStyle='#fff';ox.lineWidth=1.5+t.flash*.6;
     ox.beginPath();ox.moveTo(t.sx,t.sy);ox.lineTo(mx,my);ox.lineTo(lx,ly);ox.stroke();
-    ox.beginPath();ox.arc(t.sx,t.sy,4+t.flash*3,0,6.2832);ox.stroke();
+    ox.beginPath();ox.arc(t.sx,t.sy,4+t.flash*2,0,6.2832);ox.stroke();
     ox.fillStyle='#fff';ox.fillRect(t.sx-1.5,t.sy-1.5,3,3);
     ox.fillStyle='#000';ox.fillRect(lx-bw/2,ly-bh/2,bw,bh);
-    if(now>t.next){t.end=now+80+Math.random()*320;t.next=now+700+Math.random()*3800}
+    if(now>t.next){t.end=now+150+Math.random()*200;t.next=now+2500+Math.random()*6000}
     const bad=now<t.end;let s3=String(t.v).padStart(3,'0');
     if(bad)s3=[...s3].map(d=>Math.random()<.6?Math.random()*10|0:d).join('');
     ox.fillStyle='#fff';ox.font=fs+'px '+SERIF;
-    ox.fillText('['+s3+']',lx+(bad?(Math.random()-.5)*fs*.5:0),ly);
-    t.flash*=.9;
+    ox.fillText('['+s3+']',lx,ly);
+    t.flash*=.94;
   }
 }
 
@@ -161,15 +162,13 @@ function drawTrackers(now){
 let ry=0;
 function frame(t){
   requestAnimationFrame(frame);
-  for(const k in P)P[k]+=(T[k]-P[k])*.25;
-  g*=.92;
-  U.uSp.value=P.spike*(1+g*.8);U.uSy.value=P.sy;U.uTw.value=P.tw;U.uSh.value=P.sh;U.uEx.value=P.ex;U.uG.value=g;
-  U.uInv.value=g>.4&&Math.random()<.25?1:0;
-  const dt=Math.min(100,t-(frame.lt||t));frame.lt=t;
-  ry+=dt*.00018;
+  for(const k in P)P[k]+=(T[k]-P[k])*.15;
+  g*=.965;
+  U.uSp.value=P.spike*(1+g*.5);U.uSy.value=P.sy;U.uTw.value=P.tw;U.uSh.value=P.sh;U.uEx.value=P.ex;U.uG.value=g;
+    const dt=Math.min(100,t-(frame.lt||t));frame.lt=t;
+  ry+=dt*.00018;U.uPh.value+=dt*.0006*(1+g*3);
   grp.rotation.y=ry+P.rot*6.283;
-  grp.rotation.x=Math.sin(t*.00017)*.25+(g>.2?(Math.random()-.5)*g*.4:0);
-  cam.position.x=(Math.random()-.5)*g*.3;
+  grp.rotation.x=Math.sin(t*.00017)*.25;
   R.render(scene,cam);
   drawTrackers(t);
 }
