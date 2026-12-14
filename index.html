@@ -21,6 +21,7 @@ label.s{display:block;margin:6px 0}
 <div id="st">Press Connect, then move the Wave Bard.</div>
 <div id="rx">MIDI in: nothing yet</div>
 <div id="md"></div>
+<div id="lgst">Corner videos: waiting…</div>
 <div id="map">The first six different CCs shape the surface, in the order they arrive.</div>
 <button id="con">Connect</button><button id="test">Test hit</button><button id="hide">Hide controls</button>
 <label class="s">Corner video size <input id="lg" type="range" min="8" max="35" value="18"></label>
@@ -213,7 +214,22 @@ $('test').onclick=()=>onMsg(0,Math.random()*8|0,Math.random()*127|0,'test');
 $('hide').onclick=e=>{e.stopPropagation();$('p').hidden=true};
 document.addEventListener('click',e=>{if(!e.target.closest('#p'))$('p').hidden=false});
 $('lg').oninput=$('bl').onchange=placeLogos;placeLogos();
-['v1','v2'].forEach(id=>{const v=$(id);v.onerror=()=>{v.style.display='none'};v.onloadeddata=()=>{v.style.display='block'}});
-setInterval(()=>{['v1','v2'].forEach(id=>{const v=$(id);if(v.style.display!=='none'&&v.paused&&v.readyState>1)v.play().catch(()=>{})})},1000);
+const LS={v1:'waiting',v2:'waiting'};
+function lgText(){$('lgst').textContent='Corner videos: logo1 '+LS.v1+' | logo2 '+LS.v2}
+function setupLogo(id,base){
+  const v=$(id),alts=[base+'.mp4',base[0].toUpperCase()+base.slice(1)+'.mp4',base+'.MP4',base+'.m4v',base+'.mov',base+'.webm'];let k=0;
+  const err=()=>{
+    const code=v.error?v.error.code:'?';
+    if(++k<alts.length){v.src=alts[k];return}
+    LS[id]='failed (error '+code+', tried '+alts.join(', ')+')';lgText();v.style.visibility='hidden';
+  };
+  v.onerror=err;
+  v.onloadedmetadata=()=>{LS[id]='loaded '+v.videoWidth+'x'+v.videoHeight+' ('+alts[k]+')';lgText();v.style.visibility='visible'};
+  v.onplaying=()=>{LS[id]='playing ('+alts[k]+')';lgText()};
+  v.src=alts[0];v.load();v.play().catch(()=>{LS[id]='loaded, tap the screen to start';lgText()});
+}
+setupLogo('v1','logo1');setupLogo('v2','logo2');
+document.addEventListener('click',()=>{['v1','v2'].forEach(id=>{const v=$(id);if(v.paused)v.play().catch(()=>{})})});
+setInterval(()=>{['v1','v2'].forEach(id=>{const v=$(id);if(v.paused&&v.readyState>1)v.play().catch(()=>{})})},1000);
 loadModel();requestAnimationFrame(frame);connect();
 </script></body></html>
