@@ -6,19 +6,25 @@
 html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px Courier,monospace;color:#d8c9b0}
 #gl,#o{position:fixed;inset:0;width:100%;height:100%}
 #o{pointer-events:none}
+.lg{position:fixed;object-fit:contain;background:#000;mix-blend-mode:screen;pointer-events:none}
 #p{position:fixed;left:0;right:0;bottom:0;background:#1a0b10e8;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
 button{font:inherit;color:inherit;background:#3a1420;border:1px solid #a4475a;padding:8px 12px;margin:0 6px 6px 0}
 label.s{display:block;margin:6px 0}
 #map{white-space:pre;color:#9fbf8f;min-height:4.5em}
 [hidden]{display:none!important}
 </style></head><body>
-<canvas id="gl"></canvas><canvas id="o"></canvas>
+<canvas id="gl"></canvas>
+<video id="v1" class="lg" src="logo1.mp4" muted loop autoplay playsinline preload="auto"></video>
+<video id="v2" class="lg" src="logo2.mp4" muted loop autoplay playsinline preload="auto"></video>
+<canvas id="o"></canvas>
 <div id="p">
 <div id="st">Press Connect, then move the Wave Bard.</div>
 <div id="rx">MIDI in: nothing yet</div>
 <div id="md"></div>
 <div id="map">The first six different CCs shape the surface, in the order they arrive.</div>
 <button id="con">Connect</button><button id="test">Test hit</button><button id="hide">Hide controls</button>
+<label class="s">Corner video size <input id="lg" type="range" min="8" max="35" value="18"></label>
+<label class="s"><input id="bl" type="checkbox" checked> Drop black from corner videos</label>
 <label class="s">Trackers shown <input id="cnt" type="range" min="4" max="24" value="14"></label>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -34,7 +40,11 @@ const grp=new THREE.Group();scene.add(grp);
 const oc=$('o'),ox=oc.getContext('2d');
 let DPR=1,W=0,H=0;
 function layout(){W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio,2);R.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix();oc.width=W*DPR;oc.height=H*DPR}
-addEventListener('resize',layout);layout();
+function corners(){const w=Math.min(W*+$('lg').value/100,420),h=w*9/16,m=16;return[{x:m,y:m,w,h},{x:m,y:H-m-h,w,h}]}
+function placeLogos(){const c=corners();['v1','v2'].forEach((id,i)=>{const v=$(id),r=c[i];
+  Object.assign(v.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',mixBlendMode:$('bl').checked?'screen':'normal'})})}
+function layout2(){layout();placeLogos()}
+addEventListener('resize',layout2);layout();
 
 /* ---------- object ---------- */
 const U={uSp:{value:0},uTw:{value:0},uEx:{value:0},uCo:{value:0},uFq:{value:1},uG:{value:0},uPh:{value:0}};
@@ -147,6 +157,7 @@ function drawTrackers(now){
     let lx=t.sx+ex*L,ly=t.sy+ey*L;
     const bw=fs*3.6,bh=fs*1.5;
     lx=Math.max(bw/2+8,Math.min(W-bw/2-8,lx));ly=Math.max(bh/2+8,Math.min(H-bh/2-8,ly));
+    for(const r of corners()){if(lx+bw/2>r.x-6&&lx-bw/2<r.x+r.w+6&&ly+bh/2>r.y-6&&ly-bh/2<r.y+r.h+6)lx=r.x+r.w+bw/2+10}
     ox.strokeStyle='#fff';ox.lineWidth=1.5+t.flash*.6;
     ox.beginPath();ox.moveTo(t.sx,t.sy);ox.lineTo(mx,my);ox.lineTo(lx,ly);ox.stroke();
     ox.beginPath();ox.arc(t.sx,t.sy,4+t.flash*2,0,6.2832);ox.stroke();
@@ -201,5 +212,8 @@ $('con').onclick=connect;
 $('test').onclick=()=>onMsg(0,Math.random()*8|0,Math.random()*127|0,'test');
 $('hide').onclick=e=>{e.stopPropagation();$('p').hidden=true};
 document.addEventListener('click',e=>{if(!e.target.closest('#p'))$('p').hidden=false});
+$('lg').oninput=$('bl').onchange=placeLogos;placeLogos();
+['v1','v2'].forEach(id=>{const v=$(id);v.onerror=()=>{v.style.display='none'};v.onloadeddata=()=>{v.style.display='block'}});
+setInterval(()=>{['v1','v2'].forEach(id=>{const v=$(id);if(v.style.display!=='none'&&v.paused&&v.readyState>1)v.play().catch(()=>{})})},1000);
 loadModel();requestAnimationFrame(frame);connect();
 </script></body></html>
