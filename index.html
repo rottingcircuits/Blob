@@ -17,7 +17,7 @@ label.s{display:block;margin:6px 0}
 <div id="st">Press Connect, then move the Wave Bard.</div>
 <div id="rx">MIDI in: nothing yet</div>
 <div id="md"></div>
-<div id="map">The first six different CCs shape the object, in the order they arrive.</div>
+<div id="map">The first six different CCs shape the surface, in the order they arrive.</div>
 <button id="con">Connect</button><button id="test">Test hit</button><button id="hide">Hide controls</button>
 <label class="s">Trackers shown <input id="cnt" type="range" min="4" max="24" value="14"></label>
 </div>
@@ -37,7 +37,7 @@ function layout(){W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio,2);R.
 addEventListener('resize',layout);layout();
 
 /* ---------- object ---------- */
-const U={uSp:{value:0},uSy:{value:1},uTw:{value:0},uSh:{value:0},uEx:{value:0},uG:{value:0},uPh:{value:0}};
+const U={uSp:{value:0},uTw:{value:0},uEx:{value:0},uCo:{value:0},uFq:{value:1},uG:{value:0},uPh:{value:0}};
 const hs=(a,b,c)=>{const s=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return s-Math.floor(s)};
 let M=null; // CPU copy: P3,N3,RN,FR,FN
 async function loadModel(){
@@ -68,12 +68,14 @@ async function loadModel(){
     G.setAttribute('frnd',new THREE.BufferAttribute(FR,1));G.setAttribute('fnrm',new THREE.BufferAttribute(FN,3));
     const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.4,metalness:.15});
     mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,U);
-      sh.vertexShader='uniform float uSp,uSy,uTw,uSh,uEx,uG,uPh;\nfloat nz(vec3 p){return sin(p.x*1.9+uPh)*sin(p.y*2.3-uPh*.7)*.6+sin(p.z*2.7+p.x*1.1+uPh*.5)*sin(p.y*1.6+uPh*.9)*.4;}\n'+sh.vertexShader.replace('#include <begin_vertex>',`vec3 transformed=position;
- transformed*=max(.3,1.+nz(position)*uSp*.7);transformed.y*=uSy;
+      sh.vertexShader='uniform float uSp,uTw,uEx,uCo,uFq,uG,uPh;\nfloat nz(vec3 p){return sin(p.x*1.9+uPh)*sin(p.y*2.3-uPh*.7)*.6+sin(p.z*2.7+p.x*1.1+uPh*.5)*sin(p.y*1.6+uPh*.9)*.4;}\n'+sh.vertexShader.replace('#include <begin_vertex>',`vec3 transformed=position;
+ vec3 q=position*uFq;
+ transformed*=max(.5,1.+nz(q)*uSp*.45);
  float an=uTw*transformed.y;float cs=cos(an),sn=sin(an);
  transformed.xz=vec2(transformed.x*cs-transformed.z*sn,transformed.x*sn+transformed.z*cs);
- transformed.x+=uSh*transformed.y;
- transformed+=normal*nz(position*1.3+3.1)*(uEx*.8+uG*.5);`)};
+ float n=nz(q*1.3+3.1);
+ float up=smoothstep(-.1,.9,n),dn=smoothstep(.1,-.9,n);
+ transformed+=normal*(up*uEx*1.1-dn*uCo*1.2+n*uG*.4);`)};
     const mesh=new THREE.Mesh(G,mat);mesh.frustumCulled=false;grp.add(mesh);
     M={P3,N3,RN,FR,FN,n:F*3};
     seed();
@@ -82,25 +84,26 @@ async function loadModel(){
 }
 
 /* ---------- CC -> shape ---------- */
-const P={spike:0,sy:1,tw:0,rot:0,ex:0,sh:0},T={...P};let g=0;
-const slots=['spike','sy','tw','rot','ex','sh'],names={spike:'fracture',sy:'stretch',tw:'twist',rot:'rotation',ex:'shatter',sh:'shear'};
-const mapTo={spike:v=>v*1.2,sy:v=>.3+v*2.2,tw:v=>(v-.5)*3,rot:v=>v,ex:v=>v*1.2,sh:v=>(v-.5)*2.4};
+const P={ex:0,co:0,tw:0,sp:0,fq:1,dr:0},T={...P};let g=0,lv=.5;
+const slots=['ex','co','tw','sp','fq','dr'],names={ex:'extrude',co:'collapse',tw:'surface twist',sp:'lumps',fq:'ripple size',dr:'drift speed'};
+const mapTo={ex:v=>v,co:v=>v,tw:v=>(v-.5)*1.8,sp:v=>v*1.2,fq:v=>.7+v*1.3,dr:v=>v};
 const assign={},lastv={};
 function shape(key,val){
   if(!(key in assign)&&Object.keys(assign).length<slots.length){assign[key]=slots[Object.keys(assign).length];
     $('map').textContent=Object.entries(assign).map(([k,s])=>`${k.replace(':',' CC ')} → ${names[s]}`).join('\n')}
   const s=assign[key];if(s)T[s]=mapTo[s](val/127);
-  const dv=Math.abs(val-(lastv[key]??val))/127;g=Math.min(.8,g+dv*1.2+.08);lastv[key]=val;
+  lv+=(val/127-lv)*.3;const dv=Math.abs(val-(lastv[key]??val))/127;g=Math.min(.8,g+dv*1.2+.08);lastv[key]=val;
 }
 
 /* ---------- trackers ---------- */
 const trk=[],tmp=new THREE.Vector3(),tn=new THREE.Vector3(),SERIF='"Times New Roman",Times,Georgia,serif';
 function nzJ(x,y,z){const p=U.uPh.value;return Math.sin(x*1.9+p)*Math.sin(y*2.3-p*.7)*.6+Math.sin(z*2.7+x*1.1+p*.5)*Math.sin(y*1.6+p*.9)*.4}
+const sstep=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
 function deform(i,out){
-  const k=i*3,ox=M.P3[k],oy=M.P3[k+1],oz=M.P3[k+2];
-  const f=Math.max(.3,1+nzJ(ox,oy,oz)*U.uSp.value*.7);let x=ox*f,y=oy*f*U.uSy.value,z=oz*f;
-  const an=U.uTw.value*y,c=Math.cos(an),s=Math.sin(an),xn=x*c-z*s;z=x*s+z*c;x=xn+U.uSh.value*y;
-  const d=nzJ(ox*1.3+3.1,oy*1.3+3.1,oz*1.3+3.1)*(U.uEx.value*.8+U.uG.value*.5);
+  const k=i*3,ox=M.P3[k],oy=M.P3[k+1],oz=M.P3[k+2],fq=U.uFq.value;
+  const f=Math.max(.5,1+nzJ(ox*fq,oy*fq,oz*fq)*U.uSp.value*.45);let x=ox*f,y=oy*f,z=oz*f;
+  const an=U.uTw.value*y,c=Math.cos(an),s=Math.sin(an),xn=x*c-z*s;z=x*s+z*c;x=xn;
+  const n=nzJ(ox*fq*1.3+3.1,oy*fq*1.3+3.1,oz*fq*1.3+3.1),d=sstep(-.1,.9,n)*U.uEx.value*1.1-sstep(.1,-.9,n)*U.uCo.value*1.2+n*U.uG.value*.4;
   out.set(x+M.N3[k]*d,y+M.N3[k+1]*d,z+M.N3[k+2]*d);
 }
 function frontVertex(){
@@ -164,10 +167,10 @@ function frame(t){
   requestAnimationFrame(frame);
   for(const k in P)P[k]+=(T[k]-P[k])*.15;
   g*=.965;
-  U.uSp.value=P.spike*(1+g*.5);U.uSy.value=P.sy;U.uTw.value=P.tw;U.uSh.value=P.sh;U.uEx.value=P.ex;U.uG.value=g;
+  U.uSp.value=P.sp*(1+g*.5);U.uTw.value=P.tw;U.uEx.value=P.ex;U.uCo.value=P.co;U.uFq.value=P.fq;U.uG.value=g;
     const dt=Math.min(100,t-(frame.lt||t));frame.lt=t;
-  ry+=dt*.00018;U.uPh.value+=dt*.0006*(1+g*3);
-  grp.rotation.y=ry+P.rot*6.283;
+  ry+=dt*.00022*(1+(lv-.5)*.2);U.uPh.value+=dt*.0006*(1+g*3+P.dr*4);
+  grp.rotation.y=ry;
   grp.rotation.x=Math.sin(t*.00017)*.25;
   R.render(scene,cam);
   drawTrackers(t);
