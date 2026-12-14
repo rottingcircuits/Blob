@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CC blob tracker</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px Courier,monospace;color:#d8c9b0}
+#gl,#o{position:fixed;inset:0;width:100%;height:100%}
+#o{pointer-events:none}
+#p{position:fixed;left:0;right:0;bottom:0;background:#1a0b10e8;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit;background:#3a1420;border:1px solid #a4475a;padding:8px 12px;margin:0 6px 6px 0}
+label.s{display:block;margin:6px 0}
+#map{white-space:pre;color:#9fbf8f;min-height:4.5em}
+[hidden]{display:none!important}
+</style></head><body>
+<canvas id="gl"></canvas><canvas id="o"></canvas>
+<div id="p">
+<div id="st">Press Connect, then move the Wave Bard.</div>
+<div id="rx">MIDI in: nothing yet</div>
+<div id="md"></div>
+<div id="map">The first six different CCs shape the object, in the order they arrive.</div>
+<button id="con">Connect</button><button id="test">Test hit</button><button id="hide">Hide controls</button>
+<label class="s">Trackers shown <input id="cnt" type="range" min="4" max="24" value="14"></label>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,50);cam.position.set(0,0,5.3);
+scene.add(new THREE.AmbientLight(0x909090));
+const dlA=new THREE.DirectionalLight(0xa4475a,.7);dlA.position.set(-4,-1,3);scene.add(dlA);
+const dlB=new THREE.DirectionalLight(0xffffff,1.3);dlB.position.set(3,4,5);scene.add(dlB);
+const grp=new THREE.Group();scene.add(grp);
+const oc=$('o'),ox=oc.getContext('2d');
+let DPR=1,W=0,H=0;
+function layout(){W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio,2);R.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix();oc.width=W*DPR;oc.height=H*DPR}
+addEventListener('resize',layout);layout();
+
+/* ---------- object ---------- */
+const U={uSp:{value:0},uSy:{value:1},uTw:{value:0},uSh:{value:0},uEx:{value:0},uG:{value:0},uInv:{value:0}};
+const hs=(a,b,c)=>{const s=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return s-Math.floor(s)};
+let M=null; // CPU copy: P3,N3,RN,FR,FN
+async function loadModel(){
+  try{
+    $('md').textContent='Loading model…';
+    const txt=await(await fetch('blob_mutant.obj')).text();
+    const V=[],VC=[],NN=[],tri=[];
+    for(const line of txt.split('\n')){
+      if(line.startsWith('v ')){const p=line.trim().split(/\s+/);V.push(+p[1],+p[2],+p[3]);VC.push(+p[4],+p[5],+p[6])}
+      else if(line.startsWith('vn ')){const p=line.trim().split(/\s+/);NN.push(+p[1],+p[2],+p[3])}
+      else if(line.startsWith('f ')){const t=line.trim().split(/\s+/).slice(1).map(q=>q.split('/'));
+        for(let k=1;k<t.length-1;k++)tri.push([t[0],t[k],t[k+1]])}
+    }
+    const F=tri.length,P3=new Float32Array(F*9),N3=new Float32Array(F*9),C3=new Float32Array(F*9),RN=new Float32Array(F*3),FR=new Float32Array(F*3),FN=new Float32Array(F*9);
+    tri.forEach(([a,b,c],f)=>{
+      const q3=[a,b,c],vs=q3.map(q=>parseInt(q[0])-1),pp=vs.map(i=>[V[i*3],V[i*3+1],V[i*3+2]]);
+      const ux=pp[1][0]-pp[0][0],uy=pp[1][1]-pp[0][1],uz=pp[1][2]-pp[0][2],wx=pp[2][0]-pp[0][0],wy=pp[2][1]-pp[0][1],wz=pp[2][2]-pp[0][2];
+      let nx=uy*wz-uz*wy,ny=uz*wx-ux*wz,nz=ux*wy-uy*wx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
+      const fr=hs(f,1.3,7.7);
+      q3.forEach((q,k)=>{const o=(f*3+k)*3,p=pp[k],vi=vs[k];
+        P3.set(p,o);C3.set([VC[vi*3],VC[vi*3+1],VC[vi*3+2]],o);FN.set([nx,ny,nz],o);
+        const ni=parseInt(q[2])-1;N3.set([NN[ni*3],NN[ni*3+1],NN[ni*3+2]],o);
+        RN[f*3+k]=hs(Math.floor(p[0]*4),Math.floor(p[1]*4),Math.floor(p[2]*4));FR[f*3+k]=fr});
+    });
+    const G=new THREE.BufferGeometry();
+    G.setAttribute('position',new THREE.BufferAttribute(P3,3));G.setAttribute('normal',new THREE.BufferAttribute(N3,3));
+    G.setAttribute('color',new THREE.BufferAttribute(C3,3));G.setAttribute('rnd',new THREE.BufferAttribute(RN,1));
+    G.setAttribute('frnd',new THREE.BufferAttribute(FR,1));G.setAttribute('fnrm',new THREE.BufferAttribute(FN,3));
+    const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.4,metalness:.15});
+    mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,U);
+      sh.vertexShader='attribute float rnd;attribute float frnd;attribute vec3 fnrm;uniform float uSp,uSy,uTw,uSh,uEx,uG;\n'+sh.vertexShader.replace('#include <begin_vertex>',`vec3 transformed=position;
+ transformed*=max(.15,1.+(rnd-.5)*2.*uSp);transformed.y*=uSy;
+ float an=uTw*transformed.y;float cs=cos(an),sn=sin(an);
+ transformed.xz=vec2(transformed.x*cs-transformed.z*sn,transformed.x*sn+transformed.z*cs);
+ transformed.x+=uSh*transformed.y;
+ transformed+=fnrm*(uEx*frnd+uG*(frnd-.5)*.9);`);
+      sh.fragmentShader='uniform float uInv;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.)-diffuseColor.rgb,uInv);')};
+    const mesh=new THREE.Mesh(G,mat);mesh.frustumCulled=false;grp.add(mesh);
+    M={P3,N3,RN,FR,FN,n:F*3};
+    seed();
+    $('md').textContent='Model loaded.';
+  }catch(e){$('md').textContent='Could not load blob_mutant.obj. Upload it next to this page.'}
+}
+
+/* ---------- CC -> shape ---------- */
+const P={spike:0,sy:1,tw:0,rot:0,ex:0,sh:0},T={...P};let g=0;
+const slots=['spike','sy','tw','rot','ex','sh'],names={spike:'fracture',sy:'stretch',tw:'twist',rot:'rotation',ex:'shatter',sh:'shear'};
+const mapTo={spike:v=>v*1.2,sy:v=>.3+v*2.2,tw:v=>(v-.5)*3,rot:v=>v,ex:v=>v*1.2,sh:v=>(v-.5)*2.4};
+const assign={},lastv={};
+function shape(key,val){
+  if(!(key in assign)&&Object.keys(assign).length<slots.length){assign[key]=slots[Object.keys(assign).length];
+    $('map').textContent=Object.entries(assign).map(([k,s])=>`${k.replace(':',' CC ')} → ${names[s]}`).join('\n')}
+  const s=assign[key];if(s)T[s]=mapTo[s](val/127);
+  const dv=Math.abs(val-(lastv[key]??val))/127;g=Math.min(1.5,g+dv*2+.15);lastv[key]=val;
+}
+
+/* ---------- trackers ---------- */
+const trk=[],tmp=new THREE.Vector3(),tn=new THREE.Vector3(),SERIF='"Times New Roman",Times,Georgia,serif';
+function deform(i,out){
+  const k=i*3;let x=M.P3[k],y=M.P3[k+1],z=M.P3[k+2];
+  const sp=U.uSp.value,r=Math.max(.15,1+(M.RN[i]-.5)*2*sp);x*=r;y*=r*U.uSy.value;z*=r;
+  const an=U.uTw.value*y,c=Math.cos(an),s=Math.sin(an),xn=x*c-z*s;z=x*s+z*c;x=xn+U.uSh.value*y;
+  const o=U.uEx.value*M.FR[i]+U.uG.value*(M.FR[i]-.5)*.9;
+  out.set(x+M.FN[k]*o,y+M.FN[k+1]*o,z+M.FN[k+2]*o);
+}
+function frontVertex(){
+  if(!M)return -1;
+  for(let t=0;t<40;t++){const i=Math.random()*M.n|0;
+    tn.set(M.N3[i*3],M.N3[i*3+1],M.N3[i*3+2]).applyQuaternion(grp.quaternion);
+    if(tn.z>.35)return i}
+  return Math.random()*M.n|0;
+}
+function aim(t){t.ang=(Math.random()-.5)*1.6;t.len=.12+Math.random()*.22;t.bend=(Math.random()-.5)*.08}
+function newTracker(cc,v){
+  const t={cc,v,a:frontVertex(),flash:0,nx:0,ny:0,next:0,end:0,sx:0,sy:0};aim(t);return t;
+}
+function seed(){while(trk.length<8)trk.push(newTracker(-1,0))}
+function hit(num,val){
+  let t=trk.find(q=>q.cc===num);
+  if(!t){const max=+$('cnt').value;if(trk.length>=max)trk.shift();t=newTracker(num,val);trk.push(t)}
+  t.v=val;t.flash=1;
+  if(Math.random()<.7){t.a=frontVertex();aim(t)}
+  if(Math.random()<.25){const u=trk[Math.random()*trk.length|0];if(u){u.a=frontVertex();aim(u)}}
+}
+
+function drawTrackers(now){
+  ox.setTransform(DPR,0,0,DPR,0,0);ox.clearRect(0,0,W,H);
+  if(!M)return;
+  const max=+$('cnt').value;while(trk.length>max)trk.shift();
+  grp.updateMatrixWorld();
+  const cx=W/2,cy=H/2,fs=Math.max(12,Math.min(W,H)*.03);
+  ox.textBaseline='middle';ox.textAlign='center';ox.lineCap='square';
+  for(const t of trk){
+    tn.set(M.N3[t.a*3],M.N3[t.a*3+1],M.N3[t.a*3+2]).applyQuaternion(grp.quaternion);
+    if(tn.z<.1)t.a=frontVertex();
+    deform(t.a,tmp);tmp.applyMatrix4(grp.matrixWorld).project(cam);
+    const ax=(tmp.x*.5+.5)*W,ay=(-tmp.y*.5+.5)*H;
+    if(!t.init){t.sx=ax;t.sy=ay;t.init=1}else{t.sx+=(ax-t.sx)*.6;t.sy+=(ay-t.sy)*.6}
+    let dx=t.sx-cx,dy=t.sy-cy;const dl=Math.hypot(dx,dy)||1;dx/=dl;dy/=dl;
+    const c=Math.cos(t.ang),s=Math.sin(t.ang),ex=dx*c-dy*s,ey=dx*s+dy*c;
+    const L=t.len*Math.min(W,H)*(1+t.flash*.35);
+    const mx=t.sx+ex*L*.55-ey*L*t.bend*4,my=t.sy+ey*L*.55+ex*L*t.bend*4;
+    let lx=t.sx+ex*L,ly=t.sy+ey*L;
+    const bw=fs*3.6,bh=fs*1.5;
+    lx=Math.max(bw/2+8,Math.min(W-bw/2-8,lx));ly=Math.max(bh/2+8,Math.min(H-bh/2-8,ly));
+    ox.strokeStyle='#fff';ox.lineWidth=1.5+t.flash*1.5;
+    ox.beginPath();ox.moveTo(t.sx,t.sy);ox.lineTo(mx,my);ox.lineTo(lx,ly);ox.stroke();
+    ox.beginPath();ox.arc(t.sx,t.sy,4+t.flash*3,0,6.2832);ox.stroke();
+    ox.fillStyle='#fff';ox.fillRect(t.sx-1.5,t.sy-1.5,3,3);
+    ox.fillStyle='#000';ox.fillRect(lx-bw/2,ly-bh/2,bw,bh);
+    if(now>t.next){t.end=now+80+Math.random()*320;t.next=now+700+Math.random()*3800}
+    const bad=now<t.end;let s3=String(t.v).padStart(3,'0');
+    if(bad)s3=[...s3].map(d=>Math.random()<.6?Math.random()*10|0:d).join('');
+    ox.fillStyle='#fff';ox.font=fs+'px '+SERIF;
+    ox.fillText('['+s3+']',lx+(bad?(Math.random()-.5)*fs*.5:0),ly);
+    t.flash*=.9;
+  }
+}
+
+/* ---------- loop ---------- */
+let ry=0;
+function frame(t){
+  requestAnimationFrame(frame);
+  for(const k in P)P[k]+=(T[k]-P[k])*.25;
+  g*=.92;
+  U.uSp.value=P.spike*(1+g*.8);U.uSy.value=P.sy;U.uTw.value=P.tw;U.uSh.value=P.sh;U.uEx.value=P.ex;U.uG.value=g;
+  U.uInv.value=g>.4&&Math.random()<.25?1:0;
+  const dt=Math.min(100,t-(frame.lt||t));frame.lt=t;
+  ry+=dt*.00018;
+  grp.rotation.y=ry+P.rot*6.283;
+  grp.rotation.x=Math.sin(t*.00017)*.25+(g>.2?(Math.random()-.5)*g*.4:0);
+  cam.position.x=(Math.random()-.5)*g*.3;
+  R.render(scene,cam);
+  drawTrackers(t);
+}
+
+/* ---------- MIDI ---------- */
+let nmsg=0;
+function onMsg(ch,num,val,label){
+  nmsg++;$('rx').textContent='MIDI in: '+nmsg+' messages, last: ch '+ch+' '+label;
+  shape(ch+':'+num,val);hit(num,val);
+}
+function midi(e){
+  const [s,d1,d2]=e.data;if(s>=0xF0)return;
+  const t=s&240,ch=(s&15)+1;
+  if(t===176)onMsg(ch,d1,d2,'CC '+d1+' = '+d2);
+  else if(t===144&&d2>0)onMsg(ch,'n',d1,'Note '+d1);
+}
+async function connect(){
+  if(!navigator.requestMIDIAccess){$('st').textContent='No Web MIDI here. Open this page in MIDIWeb Browser.';return}
+  try{
+    const m=await navigator.requestMIDIAccess();
+    const bind=()=>{const n=[];m.inputs.forEach(i=>{i.onmidimessage=midi;n.push(i.name)});
+      $('st').textContent=n.length?'Listening to: '+n.join(', '):'No MIDI device found. Check the cable.'};
+    m.onstatechange=bind;bind();
+  }catch(e){$('st').textContent='MIDI access was refused. Allow it and press Connect again.'}
+}
+$('con').onclick=connect;
+$('test').onclick=()=>onMsg(0,Math.random()*8|0,Math.random()*127|0,'test');
+$('hide').onclick=e=>{e.stopPropagation();$('p').hidden=true};
+document.addEventListener('click',e=>{if(!e.target.closest('#p'))$('p').hidden=false});
+loadModel();requestAnimationFrame(frame);connect();
+</script></body></html>
