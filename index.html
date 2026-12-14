@@ -7,7 +7,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px Courier
 #gl,#o{position:fixed;inset:0;width:100%;height:100%}
 #o{pointer-events:none}
 .lg{position:fixed;object-fit:contain;background:#000;mix-blend-mode:screen;pointer-events:none}
-#p{position:fixed;left:0;right:0;bottom:0;background:#1a0b10e8;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+#p{position:fixed;left:0;right:0;bottom:0;max-height:55vh;overflow:auto;background:#1a0b10e8;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
 button{font:inherit;color:inherit;background:#3a1420;border:1px solid #a4475a;padding:8px 12px;margin:0 6px 6px 0}
 label.s{display:block;margin:6px 0}
 #map{white-space:pre;color:#9fbf8f;min-height:4.5em}
@@ -27,6 +27,12 @@ label.s{display:block;margin:6px 0}
 <label class="s">Corner video size <input id="lg" type="range" min="8" max="35" value="18"></label>
 <label class="s"><input id="bl" type="checkbox" checked> Drop black from corner videos</label>
 <label class="s">Trackers shown <input id="cnt" type="range" min="4" max="24" value="14"></label>
+<label class="s">Light intensity <input id="li" type="range" min="20" max="200" value="100"></label>
+<label class="s">Saturation <input id="sa" type="range" min="0" max="200" value="100"></label>
+<label class="s">Wetness <input id="we" type="range" min="0" max="100" value="30"></label>
+<label class="s">Tint (green-grey ↔ red-pink) <input id="ti" type="range" min="-100" max="100" value="0"></label>
+<label class="s">Tracker line size <input id="ls" type="range" min="50" max="300" value="100"></label>
+<label class="s">CC strength <input id="cs" type="range" min="0" max="200" value="100"></label>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -34,10 +40,10 @@ const $=id=>document.getElementById(id);
 const R=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true});
 R.setPixelRatio(Math.min(devicePixelRatio,2));
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,50);cam.position.set(0,0,5.3);
-scene.add(new THREE.AmbientLight(0x8a7a76));
-scene.add(new THREE.HemisphereLight(0xffd8c8,0x3a0c14,.55));
+const amb=new THREE.AmbientLight(0x8a7a76),hem=new THREE.HemisphereLight(0xffd8c8,0x3a0c14,.55);scene.add(amb,hem);
 const dlA=new THREE.DirectionalLight(0xa4475a,.7);dlA.position.set(-4,-1,3);scene.add(dlA);
 const dlB=new THREE.DirectionalLight(0xfff0e4,.95);dlB.position.set(3,4,5);scene.add(dlB);
+const LT=[[amb,1],[hem,.55],[dlA,.7],[dlB,.95]];
 const grp=new THREE.Group();scene.add(grp);
 const oc=$('o'),ox=oc.getContext('2d');
 let DPR=1,W=0,H=0;
@@ -49,8 +55,9 @@ function layout2(){layout();placeLogos()}
 addEventListener('resize',layout2);layout();
 
 /* ---------- object ---------- */
-const U={uSp:{value:0},uTw:{value:0},uEx:{value:0},uCo:{value:0},uFq:{value:1},uG:{value:0},uPh:{value:0}};
+const U={uSat:{value:1},uTint:{value:new THREE.Vector3(1,1,1)},uSp:{value:0},uTw:{value:0},uEx:{value:0},uCo:{value:0},uFq:{value:1},uG:{value:0},uPh:{value:0}};
 const hs=(a,b,c)=>{const s=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return s-Math.floor(s)};
+let MATREF=null;
 let M=null; // CPU copy: P3,N3,RN,FR,FN
 async function loadModel(){
   try{
@@ -89,10 +96,10 @@ async function loadModel(){
  float up=smoothstep(-.1,.9,n),dn=smoothstep(.1,-.9,n);
  transformed+=normal*(up*uEx*1.1-dn*uCo*1.2+n*uG*.4);`)};
     const _ob=mat.onBeforeCompile;
-    mat.onBeforeCompile=sh=>{_ob(sh);sh.fragmentShader=sh.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    mat.onBeforeCompile=sh=>{_ob(sh);sh.fragmentShader='uniform float uSat;uniform vec3 uTint;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.299,.587,.114))),diffuseColor.rgb,uSat);\n diffuseColor.rgb*=uTint;').replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
  float rimf=1.-abs(dot(normalize(vNormal),normalize(vViewPosition)));
  totalEmissiveRadiance+=diffuseColor.rgb*(vec3(.07,.03,.025)+vec3(.30,.07,.05)*rimf*rimf);`)};
-    const mesh=new THREE.Mesh(G,mat);mesh.frustumCulled=false;grp.add(mesh);
+    const mesh=new THREE.Mesh(G,mat);mesh.frustumCulled=false;grp.add(mesh);MATREF=mat;applyLook();
     M={P3,N3,RN,FR,FN,n:F*3};
     seed();
     $('md').textContent='Model loaded.';
@@ -166,10 +173,10 @@ function drawTrackers(now){
     const bw=fs*3.6,bh=fs*1.5;
     lx=Math.max(bw/2+8,Math.min(W-bw/2-8,lx));ly=Math.max(bh/2+8,Math.min(H-bh/2-8,ly));
     for(const r of corners()){if(lx+bw/2>r.x-6&&lx-bw/2<r.x+r.w+6&&ly+bh/2>r.y-6&&ly-bh/2<r.y+r.h+6)lx=r.x+r.w+bw/2+10}
-    ox.strokeStyle='#fff';ox.lineWidth=1.5+t.flash*.6;
+    const LK=$('ls').value/100;ox.strokeStyle='#fff';ox.lineWidth=(1.5+t.flash*.6)*LK;
     ox.beginPath();ox.moveTo(t.sx,t.sy);ox.lineTo(mx,my);ox.lineTo(lx,ly);ox.stroke();
-    ox.beginPath();ox.arc(t.sx,t.sy,4+t.flash*2,0,6.2832);ox.stroke();
-    ox.fillStyle='#fff';ox.fillRect(t.sx-1.5,t.sy-1.5,3,3);
+    ox.beginPath();ox.arc(t.sx,t.sy,(4+t.flash*2)*(.6+.4*LK),0,6.2832);ox.stroke();
+    ox.fillStyle='#fff';ox.fillRect(t.sx-1.5*LK,t.sy-1.5*LK,3*LK,3*LK);
     ox.fillStyle='#000';ox.fillRect(lx-bw/2,ly-bh/2,bw,bh);
     if(now>t.next){t.end=now+150+Math.random()*200;t.next=now+2500+Math.random()*6000}
     const bad=now<t.end;let s3=String(t.v).padStart(3,'0');
@@ -186,7 +193,7 @@ function frame(t){
   requestAnimationFrame(frame);
   for(const k in P)P[k]+=(T[k]-P[k])*.15;
   g*=.965;
-  U.uSp.value=P.sp*(1+g*.5);U.uTw.value=P.tw;U.uEx.value=P.ex;U.uCo.value=P.co;U.uFq.value=P.fq;U.uG.value=g;
+  const CS=$('cs').value/100;U.uSp.value=P.sp*(1+g*.5)*CS;U.uTw.value=P.tw*CS;U.uEx.value=P.ex*CS;U.uCo.value=P.co*CS;U.uFq.value=P.fq;U.uG.value=g*CS;
     const dt=Math.min(100,t-(frame.lt||t));frame.lt=t;
   ry+=dt*.00022*(1+(lv-.5)*.2);U.uPh.value+=dt*.0006*(1+g*3+P.dr*4);
   grp.rotation.y=ry;
@@ -220,7 +227,14 @@ $('con').onclick=connect;
 $('test').onclick=()=>onMsg(0,Math.random()*8|0,Math.random()*127|0,'test');
 $('hide').onclick=e=>{e.stopPropagation();$('p').hidden=true};
 document.addEventListener('click',e=>{if(!e.target.closest('#p'))$('p').hidden=false});
-$('lg').oninput=$('bl').onchange=placeLogos;placeLogos();
+const SAVE=['li','sa','lg','cnt','we','ti','ls','cs'];
+try{SAVE.forEach(k=>{const v=localStorage.getItem('bt_'+k);if(v!==null)$(k).value=v});const b=localStorage.getItem('bt_bl');if(b!==null)$('bl').checked=b==='1'}catch(e){}
+function applyLook(){const k=$('li').value/100;LT.forEach(([l,b])=>l.intensity=b*k);U.uSat.value=$('sa').value/100;
+  const t=$('ti').value/100;U.uTint.value.set(...(t>=0?[1+.35*t,1-.15*t,1-.30*t]:[1+.30*t,1-.08*t,1+.12*t]));
+  if(MATREF)MATREF.roughness=.85-.6*($('we').value/100)}
+SAVE.forEach(k=>$(k).addEventListener('input',()=>{try{localStorage.setItem('bt_'+k,$(k).value)}catch(e){}applyLook();placeLogos()}));
+$('bl').addEventListener('change',()=>{try{localStorage.setItem('bt_bl',$('bl').checked?'1':'0')}catch(e){}placeLogos()});
+applyLook();placeLogos();
 const LS={v1:'waiting',v2:'waiting'};
 function lgText(){$('lgst').textContent='Corner videos: logo1 '+LS.v1+' | logo2 '+LS.v2}
 function setupLogo(id,base){
