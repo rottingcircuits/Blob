@@ -20,7 +20,7 @@ label.s{display:block;margin:6px 0}
 <div id="p">
 <div id="st">Press Connect, then move the Wave Bard.</div>
 <div id="clk">Clock: not started</div>
-<button id="start">Start 60-min clock</button><button class="j" data-t="1190">Jump 19:50</button><button class="j" data-t="2390">Jump 39:50</button><button class="j" data-t="2990">Jump 49:50</button><button class="j" data-t="3090">Jump 51:30</button><button class="j" data-t="3300">Jump 55:00</button>
+<button id="start">Start 60-min clock</button><button class="j" data-t="1190">Jump 19:50</button><button class="j" data-t="2390">Jump 39:50</button><button class="j" data-t="2990">Jump 49:50</button><button class="j" data-t="3300">Jump 55:00</button>
 <div id="rx">MIDI in: nothing yet</div>
 <div id="md"></div>
 <div id="lgst">Corner videos: waiting…</div>
@@ -36,10 +36,6 @@ label.s{display:block;margin:6px 0}
 <label class="s">Tracker line size <input id="ls" type="range" min="50" max="300" value="100"></label>
 <label class="s">CC strength <input id="cs" type="range" min="0" max="200" value="100"></label>
 </div>
-<div id="err" style="position:fixed;left:0;right:0;bottom:0;z-index:99;background:#400;color:#fff;font:13px monospace;padding:6px 10px;white-space:pre-wrap;display:none"></div>
-<script>
-window.addEventListener('error',function(e){var d=document.getElementById('err');if(!d)return;d.style.display='block';d.textContent+='ERROR: '+(e.message||'load failed')+(e.lineno?' (line '+e.lineno+')':'')+(e.target&&e.target.src?' '+e.target.src:'')+'\n'},true);
-</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -59,78 +55,6 @@ function placeLogos(){const c=corners();['v1','v2'].forEach((id,i)=>{const v=$(i
   Object.assign(v.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',mixBlendMode:$('bl').checked?'screen':'normal'})})}
 function layout2(){layout();placeLogos()}
 addEventListener('resize',layout2);layout();
-
-/* ---------- orifice finale: screen-space recursive mirrored tunnel ---------- */
-const ORF_VS=`#version 300 es
-in vec3 position;
-void main(){gl_Position=vec4(position.xy,0.,1.);}`;
-const ORF_FS=`#version 300 es
-precision highp float;
-uniform sampler2D tMap;uniform vec2 uRes;uniform float uRs,uT,uA,uRmax,uPhi,uPulse,uBr,uMm,uH;
-out vec4 fragColor;
-vec3 orf(vec2 p){
-  float r=length(p)+1e-5;
-  float L=log(uRmax/uA);
-  float x=log(r/uA)/L+uPhi;
-  float f=x-floor(x);
-  float rp=uA*exp(f*L);
-  vec2 d=p/r*rp;
-  vec2 uv=vec2(d.x*uRes.y/uRes.x,d.y)*.5+.5;
-  float c=rp/r;
-  vec3 col=textureLod(tMap,uv,log2(max(c*uRs,1.))).rgb;
-  float sh=mix(.42,1.,smoothstep(0.,.55,f));
-  return col*sh;
-}
-void main(){
-  vec2 q=(gl_FragCoord.xy-.5*uRes)/(.5*uRes.y);
-  vec3 col;
-  if(uT<.001){col=texture(tMap,gl_FragCoord.xy/uRes).rgb;}
-  else{
-    q/=uBr;
-    vec3 a=orf(q);
-    vec3 b=uMm>.001?orf(vec2(abs(q.x),q.y)):a;
-    vec3 t=mix(a,b,uMm);
-    vec3 d=texture(tMap,gl_FragCoord.xy/uRes).rgb;
-    col=mix(d,t,smoothstep(0.,.12,uT));
-    float r=length(q);
-    col*=mix(1.,smoothstep(uH*.55,uH*1.9+.12,r),smoothstep(0.,.4,uT));
-    float rim=exp(-pow((r-uH*1.7)/(uH*.8+.01),2.));
-    col+=vec3(.42,.07,.09)*rim*.30*smoothstep(.1,.6,uT)*(.5+.5*uPulse);
-  }
-  fragColor=vec4(col,1.);
-}`;
-const OR={on:!!(R.capabilities&&R.capabilities.isWebGL2),T:0,a:.03,rmax:.6,phi:0,br:1,mm:0,h:.05,pulse:.5,rs:1,rt:null,mat:null,scn:null,cam:null,col:new THREE.Color()};
-function orMake(){
-  const w=R.domElement.width,h=R.domElement.height,s=Math.min(1,2048/Math.max(w,h)),rw=Math.max(2,Math.round(w*s)),rh=Math.max(2,Math.round(h*s));
-  OR.rs=s;
-  if(!OR.rt){
-    OR.rt=new THREE.WebGLRenderTarget(rw,rh,{minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBAFormat,generateMipmaps:true});
-    OR.mat=new THREE.RawShaderMaterial({vertexShader:ORF_VS,fragmentShader:ORF_FS,depthTest:false,depthWrite:false,
-      uniforms:{tMap:{value:OR.rt.texture},uRes:{value:new THREE.Vector2(w,h)},uRs:{value:s},uT:{value:0},uA:{value:.03},uRmax:{value:OR.rmax},uPhi:{value:0},uPulse:{value:.5},uBr:{value:1},uMm:{value:0},uH:{value:.05}}});
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(2,2),OR.mat);m.frustumCulled=false;
-    OR.scn=new THREE.Scene();OR.scn.add(m);OR.cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
-  }else if(OR.rt.width!==rw||OR.rt.height!==rh){OR.rt.setSize(rw,rh)}
-  OR.mat.uniforms.uRes.value.set(w,h);OR.mat.uniforms.uRs.value=s;
-}
-function orUniforms(){const u=OR.mat.uniforms;u.uT.value=OR.T;u.uA.value=OR.a;u.uRmax.value=OR.rmax;u.uPhi.value=OR.phi;u.uPulse.value=OR.pulse;u.uBr.value=OR.br;u.uMm.value=OR.mm;u.uH.value=OR.h}
-/* where a tracker anchor shows up inside the tunnel (it is drawn once per visible ring copy, mirrored too) */
-function orCopies(t,cx,cy,hh,out){
-  const qx=(t.sx-cx)/hh,qy=-(t.sy-cy)/hh,rr=Math.hypot(qx,qy);
-  const aw=sstep(OR.a*.92,OR.a*1.12,rr)*(1-sstep(OR.rmax*.94,OR.rmax*1.04,rr));
-  if(aw<.02)return;
-  const K=OR.rmax/OR.a,fl=Math.floor(OR.phi),fr=OR.phi-fl;
-  const sides=qx>=0?[[Math.abs(qx),1],[-Math.abs(qx),OR.mm]]:[[qx,1-OR.mm]];
-  for(const [sc,w1] of [[Math.pow(K,-fr),1-sstep(.8,1,fr)],[Math.pow(K,1-fr),sstep(0,.25,fr)]]){
-    for(const [xx,ws] of sides){
-      const ro=Math.hypot(xx,qy)*sc*OR.br;
-      const al=aw*w1*ws*sstep(OR.h*1.6,OR.h*3.4,ro)*sstep(0,.15,OR.T);
-      if(al<.03)continue;
-      const px=cx+xx*sc*OR.br*hh,py=cy-qy*sc*OR.br*hh;
-      if(px<-60||px>W+60||py<-60||py>H+60)continue;
-      out.push([px,py,al]);
-    }
-  }
-}
 
 /* ---------- object ---------- */
 const U={uSat:{value:1},uTint:{value:new THREE.Vector3(1,1,1)},uSp:{value:0},uTw:{value:0},uEx:{value:0},uCo:{value:0},uFq:{value:1},uG:{value:0},uPh:{value:0}};
@@ -234,7 +158,7 @@ function drawTrackers(now){
   if(!M)return;
   const max=+$('cnt').value;while(trk.length>max)trk.shift();
   grp.updateMatrixWorld();
-  const cx=W/2,cy=H/2,hh=H/2,fs=Math.max(12,Math.min(W,H)*.03),LK=$('ls').value/100,cr=corners(),orOn=OR.on&&OR.T>.01;
+  const cx=W/2,cy=H/2,fs=Math.max(12,Math.min(W,H)*.03);
   ox.textBaseline='middle';ox.textAlign='center';ox.lineCap='square';
   for(const t of trk){
     tn.set(M.N3[t.a*3],M.N3[t.a*3+1],M.N3[t.a*3+2]).applyQuaternion(grp.quaternion);
@@ -243,37 +167,31 @@ function drawTrackers(now){
     const ax=(tmp.x*.5+.5)*W,ay=(-tmp.y*.5+.5)*H;
     if(!t.init){t.sx=ax;t.sy=ay;t.init=1}else{t.sx+=(ax-t.sx)*.3;t.sy+=(ay-t.sy)*.3}
     t.ang+=(t.tang-t.ang)*.12;t.len+=(t.tlen-t.len)*.12;t.bend+=(t.tbend-t.bend)*.12;
+    let dx=t.sx-cx,dy=t.sy-cy;const dl=Math.hypot(dx,dy)||1;dx/=dl;dy/=dl;
+    const c=Math.cos(t.ang),s=Math.sin(t.ang),ex=dx*c-dy*s,ey=dx*s+dy*c;
+    const L=t.len*Math.min(W,H)*(1+t.flash*.15);
+    const mx=t.sx+ex*L*.55-ey*L*t.bend*4,my=t.sy+ey*L*.55+ex*L*t.bend*4;
+    let lx=t.sx+ex*L,ly=t.sy+ey*L;
+    const bw=fs*3.6,bh=fs*1.5;
+    lx=Math.max(bw/2+8,Math.min(W-bw/2-8,lx));ly=Math.max(bh/2+8,Math.min(H-bh/2-8,ly));
+    for(const r of corners()){if(lx+bw/2>r.x-6&&lx-bw/2<r.x+r.w+6&&ly+bh/2>r.y-6&&ly-bh/2<r.y+r.h+6)lx=r.x+r.w+bw/2+10}
+    const LK=$('ls').value/100;ox.strokeStyle='#fff';ox.lineWidth=(1.5+t.flash*.6)*LK;
+    ox.beginPath();ox.moveTo(t.sx,t.sy);ox.lineTo(mx,my);ox.lineTo(lx,ly);ox.stroke();
+    ox.beginPath();ox.arc(t.sx,t.sy,(4+t.flash*2)*(.6+.4*LK),0,6.2832);ox.stroke();
+    ox.fillStyle='#fff';ox.fillRect(t.sx-1.5*LK,t.sy-1.5*LK,3*LK,3*LK);
+    ox.fillStyle='#000';ox.fillRect(lx-bw/2,ly-bh/2,bw,bh);
     if(now>t.next){t.end=now+150+Math.random()*200;t.next=now+2500+Math.random()*6000}
     const bad=now<t.end;let s3=String(t.v).padStart(3,'0');
     if(bad)s3=[...s3].map(d=>Math.random()<.6?Math.random()*10|0:d).join('');
-    const copies=[];
-    if(orOn)orCopies(t,cx,cy,hh,copies);else copies.push([t.sx,t.sy,1]);
-    for(const [sx,sy,al] of copies){
-      ox.globalAlpha=al;
-      let dx=sx-cx,dy=sy-cy;const dl=Math.hypot(dx,dy)||1;dx/=dl;dy/=dl;
-      const c=Math.cos(t.ang),s=Math.sin(t.ang),ex=dx*c-dy*s,ey=dx*s+dy*c;
-      const L=t.len*Math.min(W,H)*(1+t.flash*.15);
-      const mx=sx+ex*L*.55-ey*L*t.bend*4,my=sy+ey*L*.55+ex*L*t.bend*4;
-      let lx=sx+ex*L,ly=sy+ey*L;
-      const bw=fs*3.6,bh=fs*1.5;
-      lx=Math.max(bw/2+8,Math.min(W-bw/2-8,lx));ly=Math.max(bh/2+8,Math.min(H-bh/2-8,ly));
-      for(const r of cr){if(lx+bw/2>r.x-6&&lx-bw/2<r.x+r.w+6&&ly+bh/2>r.y-6&&ly-bh/2<r.y+r.h+6)lx=r.x+r.w+bw/2+10}
-      ox.strokeStyle='#fff';ox.lineWidth=(1.5+t.flash*.6)*LK;
-      ox.beginPath();ox.moveTo(sx,sy);ox.lineTo(mx,my);ox.lineTo(lx,ly);ox.stroke();
-      ox.beginPath();ox.arc(sx,sy,(4+t.flash*2)*(.6+.4*LK),0,6.2832);ox.stroke();
-      ox.fillStyle='#fff';ox.fillRect(sx-1.5*LK,sy-1.5*LK,3*LK,3*LK);
-      ox.fillStyle='#000';ox.fillRect(lx-bw/2,ly-bh/2,bw,bh);
-      ox.fillStyle='#fff';ox.font=fs+'px '+SERIF;
-      ox.fillText('['+s3+']',lx,ly);
-    }
-    ox.globalAlpha=1;
+    ox.fillStyle='#fff';ox.font=fs+'px '+SERIF;
+    ox.fillText('['+s3+']',lx,ly);
     t.flash*=.94;
   }
 }
 
 /* ---------- loop ---------- */
 /* ---------- one-hour timeline ---------- */
-const SHAPE_AT=[1200,2400],FINALE_AT=3000,GROW=120,FOV0=40,FOV1=24;
+const SHAPE_AT=[1200,2400],FINALE_AT=3000,GROW=180,FOV0=40,FOV1=24;
 let startT=null,stagePrev=0,phAcc=0,fin=0;
 const shapes=[null,null,null];
 const B={tw:0,sp:0,ex:0,co:0,fq:1,seed:0},BT={tw:0,sp:0,ex:0,co:0,fq:1,seed:0};
@@ -296,39 +214,20 @@ function frame(t){
   const ke=1-Math.exp(-dt/2500);for(const k in B)B[k]+=(BT[k]-B[k])*ke;
   const fr=e<FINALE_AT?0:Math.min(1,(e-FINALE_AT)/GROW);fin=fr*fr*(3-2*fr);
   const CSs=$('cs').value/100,CS=CSs+(Math.max(CSs,2)-CSs)*fin;
-  const exL=1.6-.5*fin,coL=1.6-.5*fin;
+  const exL=1.6-.9*fin,coL=1.6-.8*fin;
   U.uSp.value=Math.min(2.2,P.sp*(1+g*.5)*CS+B.sp);
   U.uTw.value=Math.max(-3.2,Math.min(3.2,P.tw*CS+B.tw));
   U.uEx.value=softClamp(P.ex*CS+B.ex,exL);
   U.uCo.value=softClamp(P.co*CS+B.co,coL);
   U.uFq.value=Math.min(3.2,P.fq*B.fq);
   U.uG.value=g*CS;
-  ry+=dt*.00022*(1+(lv-.5)*.2)*(1+fin*4);
+  ry+=dt*.00022*(1+(lv-.5)*.2)*(1+fin*6.5);
   phAcc+=dt*.0006*(1+g*3+P.dr*4+fin*2);U.uPh.value=phAcc+B.seed;
   grp.rotation.y=ry;
   grp.rotation.x=Math.sin(t*.00017)*.25+fin*Math.sin(t*.0007)*.45;
-  if(OR.on){
-    const f2=e<FINALE_AT+10?0:Math.min(1,(e-FINALE_AT-10)/150),Tm=f2*f2*(3-2*f2);OR.T=Tm;
-    const tt=t/1000,pl=.5+.5*Math.sin(tt*2.4+.8*Math.sin(tt*.7));OR.pulse=pl;
-    grp.scale.setScalar(1+.1*Tm);
-    OR.a=Math.exp(Math.log(.03)+(Math.log(.27)-Math.log(.03))*Tm);
-    OR.phi=(OR.phi+dt/1000*(.10+.22*pl)*Math.pow(Tm,1.2))%64;
-    OR.br=1+.07*Tm*pl;const m0=Math.max(0,Math.min(1,(Tm-.35)/.4));OR.mm=m0*m0*(3-2*m0);OR.h=.045+.05*Tm*pl;
-    let done=false;
-    if(Tm>.001){
-      try{
-        orMake();orUniforms();const c=Math.min(1,Tm/.12);OR.col.setRGB(.11*c,.045*c,.03*c);
-        R.setClearColor(OR.col,1);R.setRenderTarget(OR.rt);R.render(scene,cam);R.setRenderTarget(null);
-        R.setClearColor(0x000000,1);R.render(OR.scn,OR.cam);done=true;
-      }catch(err){OR.on=false;try{R.setRenderTarget(null);R.setClearColor(0x000000,1)}catch(_){}
-        const d=$('err');d.style.display='block';d.textContent+='Orifice effect failed, using fallback: '+err.message+'\n'}
-    }
-    if(!done)R.render(scene,cam);
-  }else{
-    const sc=1+(coverScale()-1)*fin;grp.scale.setScalar(sc);
-    const fv=FOV0+(FOV1-FOV0)*fin;if(Math.abs(cam.fov-fv)>.01){cam.fov=fv;cam.updateProjectionMatrix()}
-    R.render(scene,cam);
-  }
+  const sc=1+(coverScale()-1)*fin;grp.scale.setScalar(sc);
+  const fv=FOV0+(FOV1-FOV0)*fin;if(Math.abs(cam.fov-fv)>.01){cam.fov=fv;cam.updateProjectionMatrix()}
+  R.render(scene,cam);
   drawTrackers(t);
 }
 
@@ -391,6 +290,6 @@ document.querySelectorAll('.j').forEach(b=>b.onclick=e=>{e.stopPropagation();
 setInterval(()=>{const e=elapsed();
   if(e<0){$('clk').textContent='Clock: not started';return}
   const mm=String(Math.floor(e/60)).padStart(2,'0'),ss=String(Math.floor(e%60)).padStart(2,'0');
-  $('clk').textContent='Clock: '+mm+':'+ss+'  |  shape '+stagePrev+'  |  orifice '+Math.round((OR.on?OR.T:fin)*100)+'%'},500);
+  $('clk').textContent='Clock: '+mm+':'+ss+'  |  shape '+stagePrev+'  |  finale '+Math.round(fin*100)+'%'},500);
 loadModel();requestAnimationFrame(frame);connect();
 </script></body></html>
