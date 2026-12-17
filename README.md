@@ -1,3 +1,3 @@
 # Blob
 
-https://rottingcircuits.github.io/Blob/index
+https://rottingcircuits.github.io/offal/index
